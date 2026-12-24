@@ -1,0 +1,84 @@
+name: PC port
+
+# Builds the native port's programs from the C in this repository and runs the
+# tests that need no disc (ctest). The Core module must come out byte-identical
+# to core-wasm.sha256, as platforms/README.md explains. No game data is used,
+# and nothing is packaged or released here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "platforms/**"
+      - "src/**"
+      - "include/**"
+      - "scripts/csplit.py"
+      - "scripts/sdkprofile.py"
+      - ".github/workflows/port.yml"
+  pull_request:
+    paths:
+      - "platforms/**"
+      - "src/**"
+      - "include/**"
+      - "scripts/csplit.py"
+      - "scripts/sdkprofile.py"
+      - ".github/workflows/port.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: port-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.version }})
+    # Ubuntu 26.04 packages SDL3. Ubuntu 24.04 does not.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [KR, JP]
+    env:
+      GGX_TOOLS_DIR: ${{ github.workspace }}/.tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Ninja and SDL3
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ninja-build libsdl3-dev
+
+      # The first configure downloads the pinned wasi-sdk and checks its hash.
+      - name: Cache the pinned wasi-sdk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools
+          key: wasi-sdk-${{ runner.os }}-${{ hashFiles('platforms/cmake/CoreToolchain.cmake') }}
+
+      # Warnings are not errors here, because this compiler is not one the
+      # releases use.
+      - name: Configure
+        run: |
+          cmake -S platforms -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DGGX_VERSION=${{ matrix.version }} -DGGX_WERROR=OFF
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Check the Core module against core-wasm.sha256
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          expected="$(awk -v v="$VERSION" '$1 == v { print $2 }' platforms/core-wasm.sha256)"
+          echo "$expected  build/gen/core/core.wasm" | sha256sum --check
+
+      - name: Test (no disc needed)
+        env:
+          SDL_VIDEO_DRIVER: dummy
+          SDL_AUDIO_DRIVER: dummy
+        run: ctest --test-dir build --output-on-failure
