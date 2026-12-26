@@ -15,7 +15,8 @@ Plus attacks, as the game's own KEY CONFIG sets them at first:
 | K (Kick) | X |
 | S (Slash) | Triangle |
 | H (Heavy Slash) | Circle |
-| D (Dust) | R1 |
+| Dust | S + H together |
+| Respect | R1 |
 
 Change them in the game's OPTIONS > KEY CONFIG as on a PS2; the port's own
 mappings (below) decide which key or pad button is which PS2 button.
